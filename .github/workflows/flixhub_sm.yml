@@ -1,0 +1,64 @@
+name: Generate FlixHub Playlist
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '0 */20 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Public Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests beautifulsoup4 pytz
+
+      - name: Fetch Python Script from Private Repo
+        env:
+          REPO_NAME: ${{ secrets.SECRET_REPO_NAME }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          git clone --depth 1 https://x-access-token:${GH_PAT}@github.com/sm-monirulislam/${REPO_NAME}.git private_code
+          cp private_code/movie/movie_f.py .
+          rm -rf private_code
+
+      - name: Run Python Script
+        env:
+          OUTPUT_FILENAME: flixhub.m3u
+        run: |
+          python movie_f.py
+
+      - name: Verify M3U Output
+        run: |
+          test -s flixhub.m3u
+          head -n 20 flixhub.m3u
+
+      - name: Remove Python Script
+        if: always()
+        run: rm -f movie_f.py
+
+      - name: Commit and Push Playlist
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add flixhub.m3u
+
+          git diff --cached --quiet || git commit -m "Update flixhub.m3u [skip ci]"
+
+          git push
